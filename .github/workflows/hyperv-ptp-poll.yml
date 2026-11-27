@@ -1,0 +1,24 @@
+name: Probe Hyper-V PTP polling
+on:
+  push:
+    branches: [zhy/hyperv-ptp-poll-20261127]
+    paths:
+      - '.github/workflows/hyperv-ptp-poll.yml'
+      - 'bench/hyperv-ptp/main.go'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identify runner and measure polling
+        run: |
+          uname -srmo
+          cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name
+          go version
+          go build -o "$RUNNER_TEMP/ptp-probe" bench/hyperv-ptp/main.go
+          sudo "$RUNNER_TEMP/ptp-probe"
