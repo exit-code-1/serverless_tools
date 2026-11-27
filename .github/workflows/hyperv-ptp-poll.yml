@@ -18,7 +18,11 @@ jobs:
       - name: Identify runner and measure polling
         run: |
           uname -srmo
+          clock_dir=/sys/devices/system/clocksource/clocksource0
+          echo "current_clocksource_before=$(cat "$clock_dir/current_clocksource")"
+          echo "available_clocksource=$(cat "$clock_dir/available_clocksource")"
           cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name
           go version
           go build -o "$RUNNER_TEMP/ptp-probe" bench/hyperv-ptp/main.go
           sudo "$RUNNER_TEMP/ptp-probe"
+          echo "current_clocksource_after=$(cat "$clock_dir/current_clocksource")"
