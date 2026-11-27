@@ -18,7 +18,11 @@ jobs:
       - name: Compare lease checks
         run: |
           uname -srmo
+          clock_dir=/sys/devices/system/clocksource/clocksource0
+          echo "current_clocksource_before=$(cat "$clock_dir/current_clocksource")"
+          echo "available_clocksource=$(cat "$clock_dir/available_clocksource")"
           cat /sys/class/dmi/id/sys_vendor
           rustc --version
           rustc --edition=2021 -O bench/tikv-lease-phc/main.rs -o "$RUNNER_TEMP/lease-probe"
           sudo "$RUNNER_TEMP/lease-probe"
+          echo "current_clocksource_after=$(cat "$clock_dir/current_clocksource")"
