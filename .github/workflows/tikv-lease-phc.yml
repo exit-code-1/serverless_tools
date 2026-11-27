@@ -1,0 +1,24 @@
+name: Measure TiKV lease check with Hyper-V PTP
+on:
+  push:
+    branches: [zhy/tikv-lease-phc-20261127]
+    paths:
+      - '.github/workflows/tikv-lease-phc.yml'
+      - 'bench/tikv-lease-phc/**'
+permissions:
+  contents: read
+jobs:
+  lease-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare lease checks
+        run: |
+          uname -srmo
+          cat /sys/class/dmi/id/sys_vendor
+          rustc --version
+          rustc --edition=2021 -O bench/tikv-lease-phc/main.rs -o "$RUNNER_TEMP/lease-probe"
+          sudo "$RUNNER_TEMP/lease-probe"
