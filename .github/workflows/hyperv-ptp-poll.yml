@@ -1,24 +1,71 @@
-name: Probe Hyper-V PTP polling
+name: Probe Hyper-V PTP access without sudo
 on:
   push:
-    branches: [zhy/hyperv-ptp-poll-20261127]
-    paths:
-      - '.github/workflows/hyperv-ptp-poll.yml'
-      - 'bench/hyperv-ptp/main.go'
+    branches: [zhy/hyperv-ptp-nonroot-20261201]
+    paths: ['.github/workflows/hyperv-ptp-poll.yml']
 permissions:
   contents: read
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Identify runner and measure polling
+      - name: Identify the runner and Hyper-V device
+        id: device
+        shell: bash
         run: |
+          id
+          grep -E '^(Uid|Gid|Groups|CapEff|NoNewPrivs):' /proc/self/status
           uname -srmo
           cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name
-          go version
-          go build -o "$RUNNER_TEMP/ptp-probe" bench/hyperv-ptp/main.go
-          sudo "$RUNNER_TEMP/ptp-probe"
+          test "$(id -u)" -ne 0
+          shopt -s nullglob
+          for file in /sys/class/ptp/ptp*/clock_name; do
+            name=$(cat "$file")
+            node="/dev/$(basename "$(dirname "$file")")"
+            echo "$node clock_name=$name"
+            if [[ "$name" == hyperv ]]; then
+              stat -Lc '%n mode=%a owner=%U:%G uid=%u gid=%g' "$node"
+              if command -v getfacl >/dev/null; then getfacl -p "$node"; fi
+              echo "path=$node" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo 'RESULT no Hyper-V PTP device'
+      - name: Read from the VM as the ordinary runner
+        if: steps.device.outputs.path != ''
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ptp-access"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/ptp-access/ptp-probe" bench/hyperv-ptp/main.go
+          status=0
+          "$RUNNER_TEMP/ptp-access/ptp-probe" || status=$?
+          echo "RESULT vm_probe_exit=$status"
+      - name: Compare an ordinary container with read-only device allocation
+        if: steps.device.outputs.path != ''
+        shell: bash
+        env:
+          PTP_DEVICE: ${{ steps.device.outputs.path }}
+        run: |
+          cd "$RUNNER_TEMP/ptp-access"
+          cat > Dockerfile <<'EOF'
+          FROM scratch
+          COPY ptp-probe /ptp-probe
+          ENTRYPOINT ["/ptp-probe"]
+          EOF
+          docker build -q -t local/ptp-access .
+          flags=(--rm --network none --cap-drop ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)")
+          for gid in $(id -G); do
+            if [[ "$gid" != "$(id -g)" ]]; then flags+=(--group-add "$gid"); fi
+          done
+          status=0
+          echo 'TEST default container'
+          docker run "${flags[@]}" local/ptp-access || status=$?
+          echo "RESULT default_container_exit=$status"
+          status=0
+          echo 'TEST container with read-only PTP device'
+          docker run "${flags[@]}" --device "$PTP_DEVICE:$PTP_DEVICE:r" local/ptp-access || status=$?
+          echo "RESULT device_container_exit=$status"
