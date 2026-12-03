@@ -17,10 +17,31 @@ jobs:
         with:
           persist-credentials: false
       - name: Read the clock with the runner account
+        id: baseline
         run: |
           uname -srmo
           cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name
           id
           test "$(id -u)" -ne 0
           ls -l /dev/ptp* || true
+          python3 bench/hyperv-ptp/read_access.py
+      - name: Read again after adding a temporary read ACL
+        if: ${{ failure() && steps.baseline.outcome == 'failure' }}
+        run: |
+          for name in /sys/class/ptp/ptp*/clock_name; do
+            [ -r "$name" ] || continue
+            [ "$(cat "$name")" = hyperv ] || continue
+            device="/dev/$(basename "$(dirname "$name")")"
+            break
+          done
+          if [ -z "${device:-}" ]; then
+            exit 0
+          fi
+          if [ "$(stat -c '%u:%g:%a' "$device")" != 0:0:600 ]; then
+            exit 1
+          fi
+          uid=$(id -u)
+          sudo setfacl -m "u:$uid:r" "$device"
+          trap 'sudo setfacl -x "u:$uid" "$device"' EXIT
+          getfacl -c -p -n "$device"
           python3 bench/hyperv-ptp/read_access.py
