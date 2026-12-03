@@ -1,0 +1,26 @@
+name: Check Hyper-V PTP read access
+on:
+  push:
+    branches: [zhy/hyperv-ptp-read-access-20261203]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Read the clock with the runner account
+        run: |
+          uname -srmo
+          cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name
+          id
+          test "$(id -u)" -ne 0
+          ls -l /dev/ptp* || true
+          python3 bench/hyperv-ptp/read_access.py
